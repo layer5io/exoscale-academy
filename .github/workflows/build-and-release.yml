@@ -32,8 +32,32 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Builds must use this Hugo: call hugo directly, not via npm run/npx (hugo-extended downloads its own).
+      - name: Install Hugo
+        run: |
+          set -euo pipefail
+          version="$(jq -r '.packages["node_modules/hugo-extended"].version // ""' package-lock.json)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package-lock.json has no exact hugo-extended version: '${version}'"
+            exit 1
+          fi
+          archive="hugo_extended_${version}_linux-amd64.tar.gz"
+          checksums="hugo_${version}_checksums.txt"
+          release="https://github.com/gohugoio/hugo/releases/download/v${version}"
+          mkdir -p "${RUNNER_TEMP}/hugo/bin"
+          cd "${RUNNER_TEMP}/hugo"
+          curl -fsSL --retry 3 -o "$archive" "${release}/${archive}"
+          curl -fsSL --retry 3 -o "$checksums" "${release}/${checksums}"
+          expected="$(awk -v f="$archive" '$2 == f' "$checksums")"
+          if [ "$(printf '%s\n' "$expected" | grep -c .)" -ne 1 ]; then
+            echo "::error::${checksums} has no single entry for ${archive}"
+            exit 1
+          fi
+          printf '%s\n' "$expected" | sha256sum -c -
+          tar -xzf "$archive" -C bin hugo
+          echo "${RUNNER_TEMP}/hugo/bin" >> "$GITHUB_PATH"
+
       # Required: academy-theme is a Hugo module, so the build needs Go.
-      # 'make build-production' runs check-go and fails fast without it.
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
@@ -45,11 +69,14 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies
-        run: make setup
+      # --ignore-scripts also skips hugo-extended's postinstall download; Hugo comes from the step above.
+      - name: Install Node dependencies
+        run: npm ci --ignore-scripts
 
       - name: Run production build test
-        run: make build-production
+        run: |
+          hugo version
+          hugo --cleanDestinationDir --minify --gc
 
       - name: Publish to layer5 academy
         id: academy
