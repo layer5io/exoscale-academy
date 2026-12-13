@@ -21,6 +21,7 @@ jobs:
     outputs:
       pr-number: ${{ steps.pr.outputs.PULL_REQUEST }}
       action: ${{ steps.pr.outputs.ACTION }}
+      skip: ${{ steps.pr.outputs.SKIP }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
@@ -37,7 +38,13 @@ jobs:
 
       - name: Retrieve PR metadata
         id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          RUN_HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
+          set -euo pipefail
           number=$(head -n1 ./docs-preview-build/pr/number | tr -d '[:space:]')
           case "$number" in ''|*[!0-9]*) echo "::error::invalid PR number"; exit 1 ;; esac
 
@@ -47,11 +54,38 @@ jobs:
             *) echo "::error::invalid action: $action"; exit 1 ;;
           esac
 
+          # The artifact is written by PR code, so its PR number must match the run GitHub triggered.
+          # workflow_run.pull_requests is empty for fork and closed PRs, so the PR's head is checked too.
+          if [ -n "$RUN_PR_NUMBER" ] && [ "$number" != "$RUN_PR_NUMBER" ]; then
+            echo "::error::Artifact names PR #${number}, but the triggering run belongs to PR #${RUN_PR_NUMBER}."
+            exit 1
+          fi
+          pr="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${number}")"
+          pr_head_repository="$(jq -r '.head.repo.full_name // ""' <<<"$pr")"
+          pr_head_branch="$(jq -r '.head.ref' <<<"$pr")"
+          pr_state="$(jq -r '.state' <<<"$pr")"
+          if [ "$pr_head_repository" != "$RUN_HEAD_REPOSITORY" ] || [ "$pr_head_branch" != "$RUN_HEAD_BRANCH" ]; then
+            echo "::error::PR #${number} has head '${pr_head_repository}:${pr_head_branch}', but the triggering run built '${RUN_HEAD_REPOSITORY}:${RUN_HEAD_BRANCH}'."
+            exit 1
+          fi
+
+          # A re-run replays the recorded action: don't remove a reopened PR's preview or redeploy a closed one.
+          skip=false
+          if [ "$action" = "closed" ] && [ "$pr_state" = "open" ]; then
+            echo "::notice::PR #${number} is open again; not removing its preview."
+            skip=true
+          elif [ "$action" != "closed" ] && [ "$pr_state" != "open" ]; then
+            echo "::notice::PR #${number} is ${pr_state}; not deploying this stale ${action} run."
+            skip=true
+          fi
+
           echo "PULL_REQUEST=$number" >> "$GITHUB_OUTPUT"
           echo "ACTION=$action" >> "$GITHUB_OUTPUT"
+          echo "SKIP=$skip" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: read-metadata
+    if: needs.read-metadata.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Harden Runner
@@ -62,9 +96,10 @@ jobs:
       - name: Checkout PR
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Download build artifact
+        if: needs.read-metadata.outputs.action != 'closed'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: docs-preview-build
