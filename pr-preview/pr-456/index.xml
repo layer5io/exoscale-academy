@@ -56,7 +56,7 @@
 
 
 &lt;div class="md__image"&gt;
- &lt;img id="[454 355 237 143 466 109]" src="storage_color.jpg" onclick="openModal(this.id)" alt="" 
+ &lt;img id="[78 480 194 162 433 238]" src="storage_color.jpg" onclick="openModal(this.id)" alt="" 
  class="md-image-responsive" /&gt;
 &lt;/div&gt;&lt;/p&gt;
 
@@ -96,7 +96,7 @@
 
 
 &lt;div class="md__image"&gt;
- &lt;img id="[6 371 313 178 363 59]" src="cloud-computing.png" onclick="openModal(this.id)" alt="" 
+ &lt;img id="[279 257 258 63 418 166]" src="cloud-computing.png" onclick="openModal(this.id)" alt="" 
  class="md-image-responsive" /&gt;
 &lt;/div&gt;&lt;/p&gt;
 
@@ -142,7 +142,7 @@
 
 
 &lt;div class="md__image"&gt;
- &lt;img id="[125 246 353 412 492 496]" src="iaas&amp;#43;_arch.png" onclick="openModal(this.id)" alt="" 
+ &lt;img id="[361 480 71 297 481 461]" src="iaas&amp;#43;_arch.png" onclick="openModal(this.id)" alt="" 
  class="md-image-responsive" /&gt;
 &lt;/div&gt;&lt;/p&gt;
 
